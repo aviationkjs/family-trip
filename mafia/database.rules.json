@@ -14,7 +14,7 @@
           ".read": "auth != null",
           "$uid": {
             ".write": "auth != null && (root.child('rooms').child($code).child('meta/host').val() === auth.uid || (auth.uid === $uid && (newData.exists() || root.child('rooms').child($code).child('meta/status').val() === 'lobby')))",
-            ".validate": "root.child('rooms').child($code).child('meta/host').val() === auth.uid || ((newData.child('alive').val() === data.child('alive').val() || newData.child('alive').val() === false) && newData.child('seat').val() === data.child('seat').val())",
+            ".validate": "root.child('rooms').child($code).child('meta/host').val() === auth.uid || ((newData.child('alive').val() === data.child('alive').val() || newData.child('alive').val() === false) && newData.child('seat').val() === data.child('seat').val() && newData.child('lives').val() === data.child('lives').val())",
             "name": {
               ".validate": "newData.isString() && newData.val().length <= 20"
             }
@@ -59,6 +59,16 @@
         "public": {
           ".read": "auth != null",
           ".write": "auth != null && root.child('rooms').child($code).child('meta/host').val() === auth.uid"
+        },
+        "ghost": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms').child($code).child('meta/host').val() === auth.uid",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('rooms').child($code).child('players').child(auth.uid).child('alive').val() === false",
+            "type": {
+              ".validate": "newData.isString() && newData.val().length <= 10"
+            }
+          }
         }
       }
     },

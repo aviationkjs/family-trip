@@ -76,6 +76,8 @@ function renderHome(prefill, msg) {
     '<section class="card"><h3>기록</h3><div class="row"><button type="button" class="btn grow" id="hall">명예의 전당</button><button type="button" class="btn grow" id="hist">지난 판 다시보기</button></div></section>' +
     '<section class="card"><h3>규칙 요약</h3><ul class="list">' +
     "<li>역할: 야식 도둑, 탐정, 냄새쟁이(5명 이상), 냉장고 지킴이(5명 이상, 방장이 켜면), 시민</li>" +
+    "<li>야식 2개(방장 선택, 4명 추천): 모두 야식이 2개. 도둑맞거나 투표로 지목되면 1개씩 잃고, 0개가 되면 탈락. 투표로 1개 잃을 땐 역할을 공개하지 않아요.</li>" +
+    "<li>유령의 한마디(방장 선택): 탈락한 시민 팀은 낮 동안 딱 한 번, 늘 참인 단서를 골라 모두에게 보낼 수 있어요.</li>" +
     "<li>냉장고 지킴이는 밤마다 한 명을 지켜요. 도둑이 그 사람을 노리면 아무것도 사라지지 않아요. 같은 사람을 이틀 연속 지킬 수는 없어요.</li>" +
     "<li>밤 1분: 도둑은 먹을 사람을 고르고, 탐정은 한 명을 조사해요. 모두 동시에 자기 폰만 봐요.</li>" +
     "<li>아침 1분: 야식을 도둑맞은 사람은 탈락. 아침 흔적은 대부분 도둑의 직업을 가리켜요.</li>" +
@@ -145,7 +147,7 @@ function enterRoom(c) {
   sub("chapters", "chapters", (v) => { S.chProg = v || {}; render(); });
   refTimer = setInterval(() => { referee(); paintTimer(); }, 500);
 }
-function roomObj() { return { code: code, meta: S.meta, players: S.players || {}, public: S.pub || {}, votes: S.votes || {}, secret: S.secretAll || {}, actions: S.actions || {}, "private": S.privateAll || {} }; }
+function roomObj() { return { code: code, meta: S.meta, players: S.players || {}, public: S.pub || {}, votes: S.votes || {}, ghost: S.ghostReq || {}, secret: S.secretAll || {}, actions: S.actions || {}, "private": S.privateAll || {} }; }
 const amHost = () => S.meta && S.meta.host === uid;
 
 // 방 나가기. 대기실에서는 자리를 비우고, 게임 중에는 나간 사람을 탈락 처리해서 남은 사람들의 진행이 멈추지 않게 한다.
@@ -170,7 +172,8 @@ async function referee() {
   const room = roomObj();
   const ref0 = C.electReferee(room);
   if (ref0 === uid && S.meta.host !== uid) { busy = true; try { await update(ref(db, roomPath("meta")), { host: uid }); toast("심판을 이어받았어요"); } catch (e) {} busy = false; return; }
-  if (!amHost()) { unsub("secretHost"); unsub("actions"); unsub("privateAll"); return; }
+  if (!amHost()) { unsub("secretHost"); unsub("actions"); unsub("privateAll"); unsub("ghostReq"); return; }
+  sub("ghostReq", roomPath("ghost"), (v) => { S.ghostReq = v || {}; });
   sub("secretHost", roomPath("secret"), (v) => { S.secretAll = v || {}; });
   sub("actions", roomPath("actions"), (v) => { S.actions = v || {}; });
   sub("privateAll", roomPath("private"), (v) => { S.privateAll = v || {}; });
@@ -206,6 +209,22 @@ function P(u) { return (S.players || {})[u] || {}; }
 function bySeat(s) { const p = S.players || {}; const u = Object.keys(p).find((k) => p[k].seat === s); return u ? p[u] : {}; }
 function label(s) { const p = bySeat(s); return s + "번 " + esc(p.name || ""); }
 function info(s) { return (((S.pub || {}).scene || {}).info || {})[s] || {}; }
+function lv(s) { if (!((S.meta || {}).opts || {}).lives2) return ""; const l = bySeat(s).lives; return typeof l === "number" ? ' <span class="lives" aria-label="야식 ' + l + '개">' + "🍗".repeat(l) + "</span>" : ""; }
+function ghostList() {
+  const g = Object.values((S.pub || {}).ghost || {}).sort((a, b) => a.day - b.day || a.seat - b.seat);
+  if (!g.length) return "";
+  return '<section class="card ghost"><h3>👻 유령의 한마디</h3>' + g.map((x) => '<p class="say">' + label(x.seat) + " (" + x.day + "일째): " + esc(x.text) + "</p>").join("") + "</section>";
+}
+function ghostCard() {
+  const m = S.meta;
+  if (!S.spect || !S.spect[uid] || !C.canGhost({ meta: m, players: S.players, secret: S.spect }, uid) || !{ morning: 1, talk: 1, vote: 1, verdict: 1 }[m.status]) return "";
+  const sent = ((S.pub || {}).ghost || {})[uid];
+  if (sent) return '<section class="card ghost"><h3>👻 유령의 한마디</h3><p class="done">보냈어요: ' + esc(sent.text) + "</p></section>";
+  if (ghostAsked) return '<section class="card ghost"><h3>👻 유령의 한마디</h3><p class="sub">단서를 만드는 중…</p></section>';
+  return '<section class="card ghost"><h3>👻 유령의 한마디 (한 번만)</h3><p class="sub">남은 사람들에게 늘 참인 단서를 하나 보낼 수 있어요. 무엇을 알려 줄까요?</p>' +
+    Object.keys(C.GHOST).map((k) => '<button type="button" class="btn" data-ghost="' + k + '">' + C.GHOST[k] + "</button>").join("") + "</section>";
+}
+let ghostAsked = false;
 function aliveSeats() { const p = S.players || {}; return Object.keys(p).filter((u) => p[u].seat && p[u].alive === true).map((u) => p[u].seat).sort((a, b) => a - b); }
 function setReady() { const key = C.phaseKey(S.meta); return update(ref(db, roomPath("players/" + uid)), { ready: key }); }
 function isReady() { return P(uid).ready === C.phaseKey(S.meta); }
@@ -223,7 +242,7 @@ function render() {
   const dead = me.seat && me.alive === false;
   if ((dead || st === "end") && !subs.secretAll) sub("secretAll", roomPath("secret"), (v) => { S.spect = v || {}; render(); });
   let html = "";
-  if (st === "lobby") html = lobbyView();
+  if (st === "lobby") { ghostAsked = false; html = lobbyView(); }
   else if (!me.seat) html = '<section class="card"><h2>이번 판은 관전 중</h2><p>판이 이미 시작됐어요. 다음 판에 함께해요.</p></section>';
   else if (st === "role") html = roleView();
   else if (st === "night") html = dead ? spectView("밤") : nightView();
@@ -233,13 +252,14 @@ function render() {
   else if (st === "verdict") html = verdictView();
   else if (st === "end") html = endView();
   if (dead && st !== "end" && st !== "night" && st !== "vote") html += spectView();
+  if (dead && st !== "end") html = ghostCard() + html;
   app.innerHTML = html;
   bind();
   paintTimer();
 }
 function sayFor(st) {
-  if (st === "morning") { const r = (((S.pub || {}).days || {})[S.meta.day] || {}).night || {}; return "아침이 밝았습니다. " + (r.victim ? r.victim + "번의 " + iga(info(r.victim).food || "야식") + " 사라졌습니다." : r.saved ? "냉장고 지킴이 덕분에 아무것도 사라지지 않았습니다." : "간밤에는 아무것도 사라지지 않았습니다."); }
-  if (st === "verdict") { const v = (((S.pub || {}).days || {})[S.meta.day] || {}).vote || {}; return v.exiled ? v.exiled + "번이 추방되었습니다. 역할은 " + C.RNAME[v.role] + "입니다." : "이번 투표는 추방 없이 넘어갑니다."; }
+  if (st === "morning") { const r = (((S.pub || {}).days || {})[S.meta.day] || {}).night || {}; return "아침이 밝았습니다. " + (r.victim ? r.victim + "번의 " + iga(info(r.victim).food || "야식") + " 사라졌습니다." : r.bitten ? r.bitten + "번의 야식 하나가 사라졌습니다. 한 개 남았습니다." : r.saved ? "냉장고 지킴이 덕분에 아무것도 사라지지 않았습니다." : "간밤에는 아무것도 사라지지 않았습니다."); }
+  if (st === "verdict") { const v = (((S.pub || {}).days || {})[S.meta.day] || {}).vote || {}; return v.exiled ? v.exiled + "번이 추방되었습니다. 역할은 " + C.RNAME[v.role] + "입니다." : v.warned ? v.warned + "번의 야식 하나를 압수합니다. 역할은 비밀입니다." : "이번 투표는 추방 없이 넘어갑니다."; }
   if (st === "end") return (S.meta.winner === "town" ? "시민 팀 승리!" : "야식 도둑 승리!");
   return SAY[st] || "";
 }
@@ -276,9 +296,11 @@ function chapterCard(n) {
     h += '<label class="sub" for="chSel">시즌 이야기</label><select id="chSel" class="text"><option value="">자유 판 (장소·상황 랜덤)</option>' +
       list.map((c) => '<option value="' + esc(c.id) + '"' + (open[c.id] ? "" : " disabled") + (m.chapter === c.id ? " selected" : "") + ">" + esc(c.title) + (open[c.id] ? ((prog[c.id] || {}).townWins ? " ✓" : "") : " (잠김)") + "</option>").join("") + "</select>" +
       '<p class="sub">시민 팀이 이기면 다음 화가 열려요. ✓ = 시민 팀이 깬 화</p>' +
+      '<button type="button" class="btn" id="livesOpt" aria-pressed="' + !!opts.lives2 + '">야식 2개 (목숨 2번) ' + (opts.lives2 ? "켬" : "끔") + (n === 4 ? " · 4명 추천" : "") + "</button>" +
+      '<button type="button" class="btn" id="ghostOpt" aria-pressed="' + !!opts.ghost + '">유령의 한마디 ' + (opts.ghost ? "켬" : "끔") + (n === 4 ? " · 4명 추천" : "") + "</button>" +
       '<button type="button" class="btn" id="guardOpt" aria-pressed="' + !!opts.guard + '"' + (n < 5 ? " disabled" : "") + ">냉장고 지킴이 " + (opts.guard ? "넣음" : "안 넣음") + (n < 5 ? " (5명부터)" : "") + "</button>";
   } else {
-    h += "<p>" + (cur ? "<b>" + esc(cur.season) + "</b><br>" + esc(cur.title) : "자유 판 (장소·상황 랜덤)") + "</p>" + (opts.guard && n >= 5 ? '<p class="sub">냉장고 지킴이 있음</p>' : "");
+    h += "<p>" + (cur ? "<b>" + esc(cur.season) + "</b><br>" + esc(cur.title) : "자유 판 (장소·상황 랜덤)") + "</p>" + [opts.guard && n >= 5 ? "냉장고 지킴이" : "", opts.lives2 ? "야식 2개" : "", opts.ghost ? "유령의 한마디" : ""].filter(Boolean).map((t) => '<span class="tag s">' + t + "</span>").join(" ");
   }
   return h + "</section>";
 }
@@ -369,18 +391,22 @@ function morningView() {
     const f = info(v);
     h += '<p class="big"><span class="hl">' + label(v) + '</span>의 <span class="hl">' + esc(f.food + " " + f.amount) + "</span>" + (batchim(f.amount) ? "이" : "가") + " 사라졌다.</p>" +
       '<p class="out">' + label(v) + " (" + esc(f.trait) + ")은(는) 배가 고파 탈락." + (meV ? " 바로 당신이에요!" : "") + "</p>";
+  } else if (rec.bitten) {
+    const f = info(rec.bitten), meB = rec.bitten === P(uid).seat;
+    h += '<p class="big"><span class="hl">' + label(rec.bitten) + '</span>의 <span class="hl">' + esc(f.food) + "</span> 하나가 사라졌다.</p>" +
+      '<p class="out">남은 야식 ' + (bySeat(rec.bitten).lives || 1) + "개. 한 번 더 털리면 탈락!" + (meB ? " 바로 당신이에요!" : "") + "</p>";
   } else h += '<p class="big">간밤에는 아무것도 사라지지 않았다.</p>' + (rec.saved ? '<p class="ok">누군가 밤새 냉장고 앞을 지키고 있었다!</p>' : "") + (rec.lock ? '<p class="sub">' + (sc.event && sc.event.id === "party" ? "다 같이 야식 파티를 했다." : "냉장고가 잠겨 있었다.") + "</p>" : "");
   if (rec.trace) h += '<h3>아침 흔적</h3><p class="say">' + esc(rec.trace) + "</p>";
   if (rec.cctv) h += '<h3>고장 난 CCTV</h3><p class="say">' + esc(rec.cctv) + "</p>";
   h += (P(uid).alive ? readyBtn("확인했어요") : "") + "</section>";
-  h += '<section class="card"><h3>남은 사람</h3>' + aliveSeats().map((s) => '<div class="seatline"><span>' + label(s) + '</span><span class="sub">' + esc(info(s).trait) + "</span></div>").join("") + "</section>";
-  return h + logCard();
+  h += '<section class="card"><h3>남은 사람</h3>' + aliveSeats().map((s) => '<div class="seatline"><span>' + label(s) + lv(s) + '</span><span class="sub">' + esc(info(s).trait) + "</span></div>").join("") + "</section>";
+  return h + ghostList() + logCard();
 }
 // 토론
 function talkView() {
   return '<section class="card"><h2>' + S.meta.day + '일째 토론</h2><p class="timer" id="bigTimer"></p><p class="sub center">누가 야식을 먹었을까요? 탈락한 사람은 말하지 않아요.</p>' +
     (P(uid).alive ? readyBtn("토론 끝내기 (모두 누르면 바로 투표)") : "") + "</section>" +
-    '<section class="card"><h3>남은 사람</h3>' + aliveSeats().map((s) => '<div class="seatline"><span>' + label(s) + '</span><span class="sub">' + esc(info(s).trait) + "</span></div>").join("") + "</section>" +
+    '<section class="card"><h3>남은 사람</h3>' + aliveSeats().map((s) => '<div class="seatline"><span>' + label(s) + lv(s) + '</span><span class="sub">' + esc(info(s).trait) + "</span></div>").join("") + "</section>" + ghostList() +
     (P(uid).alive ? '<section class="card"><h3>내 역할 다시 보기</h3>' + holdCard() + "</section>" : "") + logCard();
 }
 // 투표
@@ -406,9 +432,10 @@ function verdictView() {
   const d = S.meta.day, rec = (((S.pub.days || {})[d]) || {}).vote || {};
   let h = '<section class="card"><h2>' + d + "일째 투표 결과</h2>";
   if (rec.exiled) h += '<p class="big"><span class="hl">' + label(rec.exiled) + '</span> 추방!</p><p class="big">역할은 <span class="' + (rec.role === "thief" ? "out" : "ok") + '">' + C.RNAME[rec.role] + "</span>" + (batchim(C.RNAME[rec.role]) ? "이었어요." : "였어요.") + "</p>";
+  else if (rec.warned) h += '<p class="big"><span class="hl">' + label(rec.warned) + '</span>의 야식 1개 압수!</p><p class="out">남은 야식 1개. 역할은 아직 비밀이에요. 다음에 또 지목되면 추방!</p>';
   else h += '<p class="big">' + (rec.tie ? "또 동점! 이번엔 추방 없이 넘어가요." : "아무도 추방되지 않았어요.") + "</p>";
   h += voteTable(d) + (P(uid).alive ? readyBtn("확인했어요") : "") + "</section>";
-  return h + logCard();
+  return h + ghostList() + logCard();
 }
 // 끝
 function endView() {
@@ -431,8 +458,8 @@ function logCard() {
   const li = [];
   ks.forEach((d) => {
     const n = days[d].night, v = days[d].vote;
-    if (n) li.push("<li>" + d + "일째 밤: " + (n.victim ? label(n.victim) + "의 " + esc(info(n.victim).food) + " 실종, 탈락" : n.saved ? "지킴이가 막아 냄" : "아무것도 사라지지 않음") + "</li>");
-    if (v) li.push("<li>" + d + "일째 투표: " + (v.exiled ? label(v.exiled) + " 추방 (" + C.RNAME[v.role] + ")" : "추방 없음") + "</li>");
+    if (n) li.push("<li>" + d + "일째 밤: " + (n.victim ? label(n.victim) + "의 " + esc(info(n.victim).food) + " 실종, 탈락" : n.bitten ? label(n.bitten) + "의 야식 1개 실종" : n.saved ? "지킴이가 막아 냄" : "아무것도 사라지지 않음") + "</li>");
+    if (v) li.push("<li>" + d + "일째 투표: " + (v.exiled ? label(v.exiled) + " 추방 (" + C.RNAME[v.role] + ")" : v.warned ? label(v.warned) + " 야식 1개 압수" : "추방 없음") + "</li>");
   });
   return '<section class="card"><h3>지금까지</h3><ul class="list">' + li.join("") + "</ul></section>";
 }
@@ -459,6 +486,9 @@ app.addEventListener("click", async (e) => {
   if (b.id === "voice") { voice = !voice; if (voice) speak("소리 안내를 켰습니다."); render(); return; }
   if (b.id === "start") { const room = roomObj(); if (!C.canStart(room)) return; const up = C.startGame(room, D, now()); await update(ref(db, roomPath()), up); return; }
   if (b.id === "again") { await update(ref(db, roomPath()), C.resetRoom(roomObj(), D)); return; }
+  if (b.id === "livesOpt") { await update(ref(db, roomPath("meta/opts")), { lives2: !((S.meta.opts || {}).lives2) }); return; }
+  if (b.id === "ghostOpt") { await update(ref(db, roomPath("meta/opts")), { ghost: !((S.meta.opts || {}).ghost) }); return; }
+  if (b.dataset.ghost) { if (ghostAsked) return; ghostAsked = true; render(); try { await set(ref(db, roomPath("ghost/" + uid)), { type: b.dataset.ghost }); } catch (x) { ghostAsked = false; toast("보내지 못했어요"); render(); } return; }
   if (b.id === "guardOpt") { await update(ref(db, roomPath("meta/opts")), { guard: !((S.meta.opts || {}).guard) }); return; }
   if (b.id === "hall") { overlay = true; return renderHall(back); }
   if (b.id === "replay") { const hid = ((S.pub || {}).final || {}).hid; if (!hid) return; overlay = true; const snap = await get(ref(db, "history/" + hid)).catch(() => null); if (!snap || !snap.exists()) { overlay = false; return toast("기록을 못 불러왔어요"); } return renderReplay(snap.val(), back); }
@@ -539,15 +569,15 @@ function replaySteps(r) {
       if (n.guard) li.push('<li><span class="ok">지킴이</span> ' + nm(n.guard.seat) + " → " + nm(n.guard.target) + " 지킴</li>");
       if (n.smell) li.push("<li>냄새 단서: " + esc(n.smell) + "</li>");
       if (!li.length) li.push("<li>특별한 행동 없음</li>");
-      const res = n.victim ? '<p class="big"><span class="hl">' + nm(n.victim) + "</span> 탈락 (" + rn(n.victim) + ")</p>" : '<p class="big">' + (n.saved ? "지킴이가 막아 냈다!" : n.lock ? "냉장고가 잠긴 밤" : "아무것도 사라지지 않았다") + "</p>";
-      steps.push("<h2>" + d + '일째 밤</h2><ul class="list">' + li.join("") + "</ul><h3>아침</h3>" + res + (n.trace ? '<p class="say">' + esc(n.trace) + "</p>" : "") + (n.cctv ? '<p class="say">' + esc(n.cctv) + "</p>" : ""));
+      const res = n.victim ? '<p class="big"><span class="hl">' + nm(n.victim) + "</span> 탈락 (" + rn(n.victim) + ")</p>" : n.bitten ? '<p class="big"><span class="hl">' + nm(n.bitten) + "</span> 야식 1개 잃음</p>" : '<p class="big">' + (n.saved ? "지킴이가 막아 냈다!" : n.lock ? "냉장고가 잠긴 밤" : "아무것도 사라지지 않았다") + "</p>";
+      steps.push("<h2>" + d + '일째 밤</h2><ul class="list">' + li.join("") + "</ul><h3>아침</h3>" + res + (n.trace ? '<p class="say">' + esc(n.trace) + "</p>" : "") + (n.cctv ? '<p class="say">' + esc(n.cctv) + "</p>" : "") + (r.days[d].ghosts || []).map((g) => '<p class="say">👻 ' + nm(g.seat) + ": " + esc(g.text) + "</p>").join(""));
     }
     if (v) {
       const rounds = Object.keys(v.rounds || {}).sort().map((k) => {
         const cnt = {}; Object.values(v.rounds[k]).forEach((t) => { if (t) cnt[t] = (cnt[t] || 0) + 1; });
         return "<h3>" + (k === "2" ? "재투표" : "투표") + "</h3>" + Object.keys(v.rounds[k]).map(Number).sort((a, b) => a - b).map((s) => '<div class="seatline"><span>' + nm(s) + "</span><span>→ " + (v.rounds[k][s] ? nm(v.rounds[k][s]) : "기권") + "</span></div>").join("") + '<p class="sub">득표: ' + (Object.keys(cnt).map((t) => t + "번 " + cnt[t] + "표").join(", ") || "없음") + "</p>";
       }).join("");
-      steps.push("<h2>" + d + "일째 투표</h2>" + rounds + (v.exiled ? '<p class="big"><span class="hl">' + nm(v.exiled) + '</span> 추방 → <span class="' + (v.role === "thief" ? "out" : "ok") + '">' + (C.RNAME[v.role] || "") + "</span></p>" : '<p class="big">' + (v.tie ? "동점, 추방 없음" : "추방 없음") + "</p>"));
+      steps.push("<h2>" + d + "일째 투표</h2>" + rounds + (v.exiled ? '<p class="big"><span class="hl">' + nm(v.exiled) + '</span> 추방 → <span class="' + (v.role === "thief" ? "out" : "ok") + '">' + (C.RNAME[v.role] || "") + "</span></p>" : v.warned ? '<p class="big"><span class="hl">' + nm(v.warned) + "</span> 야식 1개 압수 (역할 비공개)</p>" : '<p class="big">' + (v.tie ? "동점, 추방 없음" : "추방 없음") + "</p>"));
     }
   });
   const ch = r.chapter ? C.findChapter(D, r.chapter.id) : null;

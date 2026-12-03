@@ -105,6 +105,7 @@
     order.forEach(function (u, i) {
       var s = i + 1;
       up["players/" + u + "/seat"] = s; up["players/" + u + "/alive"] = true; up["players/" + u + "/ready"] = null;
+      up["players/" + u + "/lives"] = opts.lives2 ? 2 : null;
       up["secret/" + u] = { role: roleList[i], partners: roleList[i] === "thief" ? thiefSeats.filter(function (x) { return x !== s; }) : [] };
     });
     // 상황
@@ -130,7 +131,8 @@
     if (D && m.chapter && m.winner === "town") up["meta/chapter"] = nextChapter(D, m.chapter);
     var base = { secret: null, "private": null, actions: null, votes: null, "public": null };
     Object.keys(base).forEach(function (k) { up[k] = base[k]; });
-    Object.keys(players(room)).forEach(function (u) { up["players/" + u + "/seat"] = null; up["players/" + u + "/alive"] = null; up["players/" + u + "/ready"] = null; });
+    up.ghost = null;
+    Object.keys(players(room)).forEach(function (u) { up["players/" + u + "/lives"] = null; up["players/" + u + "/seat"] = null; up["players/" + u + "/alive"] = null; up["players/" + u + "/ready"] = null; });
     up["meta/status"] = "lobby"; up["meta/day"] = 0; up["meta/round"] = 1; up["meta/deadline"] = null; up["meta/winner"] = null; up["meta/pendingWin"] = null; up["meta/candidates"] = null;
     return up;
   }
@@ -179,6 +181,12 @@
     var rec = { victim: victim, lock: sc.lockNight === d }, gs = guardTarget(room, d, alive);
     if (victim && gs === victim) { rec.saved = true; victim = 0; rec.victim = 0; }
     var after = alive.slice();
+    if (victim && livesOf(room, uidOfSeat(room, victim)) > 1) {
+      var bu = uidOfSeat(room, victim);
+      up["players/" + bu + "/lives"] = livesOf(room, bu) - 1;
+      rec.bitten = victim; rec.victim = 0; victim = 0;
+      rec.trace = traceOf(room, D, after);
+    }
     if (victim) {
       var vu = uidOfSeat(room, victim);
       up["players/" + vu + "/alive"] = false;
@@ -192,6 +200,7 @@
     return up;
   }
   // 지킴이가 지킨 자리. 이틀 연속 같은 사람은 못 지킨다(규칙 위반이면 무효).
+  function livesOf(room, u) { var l = (players(room)[u] || {}).lives; return typeof l === "number" ? l : 1; }
   function guardTarget(room, d, alive) {
     var acts = room.actions || {};
     var gu = alive.filter(function (u) { return roleOf(room, u) === "guard"; })[0];
@@ -212,6 +221,11 @@
     }
     var exiled = top.length === 1 ? top[0] : 0, after = alive;
     var rec = { exiled: exiled, tie: top.length > 1, rounds: r };
+    if (exiled && livesOf(room, uidOfSeat(room, exiled)) > 1) {
+      var wu = uidOfSeat(room, exiled);
+      up["players/" + wu + "/lives"] = livesOf(room, wu) - 1;
+      rec.warned = exiled; rec.exiled = 0; exiled = 0;
+    }
     if (exiled) {
       var eu = uidOfSeat(room, exiled);
       up["players/" + eu + "/alive"] = false; rec.role = roleOf(room, eu);
@@ -233,8 +247,42 @@
     return up;
   }
 
+  // ---------- 유령의 한마디 ----------
+  // 탈락한 (도둑이 아닌) 사람이 한 판에 한 번 고르는 단서. 늘 참인 단서를 심판이 만들어 공개한다.
+  var GHOST = { parity: "도둑 자리가 홀수인지 짝수인지", clear: "도둑이 아닌 사람 한 명", pair: "도둑이 숨은 두 자리 후보" };
+  function ghostClue(room, D, type, aliveList) {
+    var seats = aliveList.map(function (u) { return seatOf(room, u); });
+    var thieves = seats.filter(function (s) { return roleOfSeat(room, s) === "thief"; }), innocents = seats.filter(function (s) { return roleOfSeat(room, s) !== "thief"; });
+    if (!thieves.length) return "";
+    var t = pick(thieves), who = thieves.length > 1 ? "도둑 중 한 명은" : "도둑은";
+    if (type === "clear" && innocents.length) return fill(D.smell.notThief, { a: pick(innocents) });
+    if (type === "pair" && innocents.length) { var pr = [t, pick(innocents)].sort(function (a, b) { return a - b; }); return fill(D.smell.pair, { who: who, a: pr[0], b: pr[1] }); }
+    return fill(D.smell.parity, { who: who, p: t % 2 ? "홀수" : "짝수" });
+  }
+  var DAYTIME = { morning: 1, talk: 1, vote: 1, verdict: 1 };
+  function canGhost(room, u) {
+    var m = room.meta || {}, p = players(room)[u] || {};
+    return !!((m.opts || {}).ghost) && p.seat && p.alive === false && !p.left && roleOf(room, u) !== "thief";
+  }
+  function ghostUpkeep(room, D) {
+    var m = room.meta, up = {}, req = room.ghost || {}, done = ((room["public"] || {}).ghost) || {};
+    if (!DAYTIME[m.status]) return up;
+    Object.keys(req).forEach(function (u) {
+      if (done[u] || !canGhost(room, u)) return;
+      var txt = ghostClue(room, D, (req[u] || {}).type, aliveUids(room));
+      if (txt) up["public/ghost/" + u] = { seat: seatOf(room, u), day: m.day, text: txt };
+    });
+    return up;
+  }
+
   // 심판 폰이 주기적으로 부르는 함수. 바꿀 것이 없으면 null.
   function step(room, D, now) {
+    var g = ghostUpkeep(room, D), up = stepPhase(room, D, now);
+    if (!Object.keys(g).length) return up;
+    if (up) Object.keys(up).forEach(function (k) { g[k] = up[k]; });
+    return g;
+  }
+  function stepPhase(room, D, now) {
     var m = room.meta;
     if (!m || !m.status || m.status === "lobby" || m.status === "end") return null;
     var key = phaseKey(m), alive = aliveUids(room), p = players(room);
@@ -284,7 +332,7 @@
       if (!pn && !pv) continue;
       var day = {};
       if (pn) {
-        var night = { victim: pn.victim || 0, saved: !!pn.saved, lock: !!pn.lock, trace: pn.trace || "", cctv: pn.cctv || "", thief: {}, check: null, guard: null, smell: "" };
+        var night = { victim: pn.victim || 0, bitten: pn.bitten || 0, saved: !!pn.saved, lock: !!pn.lock, trace: pn.trace || "", cctv: pn.cctv || "", thief: {}, check: null, guard: null, smell: "" };
         Object.keys(a).forEach(function (u) {
           var r = roleOf(room, u), s = seatOf(room, u), t = (a[u] || {}).target || 0;
           if (!t || !s) return;
@@ -305,12 +353,14 @@
           rounds[r] = {};
           Object.keys(vd[r] || {}).forEach(function (u) { var s = seatOf(room, u); if (s) rounds[r][s] = vd[r][u] || 0; });
         });
-        day.vote = { exiled: pv.exiled || 0, role: pv.role || "", tie: !!pv.tie, rounds: rounds };
+        day.vote = { exiled: pv.exiled || 0, warned: pv.warned || 0, role: pv.role || "", tie: !!pv.tie, rounds: rounds };
         if (pv.exiled && pv.role === "thief") {
           var fin = vd[pv.rounds || 1] || {};
           Object.keys(fin).forEach(function (u) { if (fin[u] === pv.exiled && roleOf(room, u) !== "thief" && stOf(u)) stOf(u).caught++; });
         }
       }
+      var gh = Object.values(((room["public"] || {}).ghost) || {}).filter(function (x) { return x.day === d; });
+      if (gh.length) day.ghosts = gh.map(function (x) { return { seat: x.seat, text: x.text }; });
       days[d] = day;
     }
     var ch = sc.chapter || null;
@@ -340,6 +390,6 @@
     phaseKey: phaseKey, aliveUids: aliveUids, uidOfSeat: uidOfSeat, seatOf: seatOf, roleOf: roleOf,
     canStart: canStart, startGame: startGame, resetRoom: resetRoom, step: step, electReferee: electReferee, judge: judge,
     allChapters: allChapters, findChapter: findChapter, unlockedChapters: unlockedChapters, nextChapter: nextChapter,
-    buildRecord: buildRecord, statKey: statKey
+    buildRecord: buildRecord, statKey: statKey, GHOST: GHOST, canGhost: canGhost
   };
 })(typeof window !== "undefined" ? window : globalThis);
