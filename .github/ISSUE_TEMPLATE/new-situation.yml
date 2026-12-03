@@ -1,0 +1,37 @@
+name: 새 상황·이야기 제안
+description: 야식 도둑에 넣고 싶은 장소, 야식, 직업, 상황, 시즌 이야기를 제안해요
+title: "[제안] "
+labels: ["상황 제안"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 어떤 걸 제안하나요?
+      options:
+        - 장소 (예: 찜질방 + 첫 소개 문장)
+        - 야식 (예: 떡볶이 / 1인분)
+        - 직업과 아침 흔적 (예: 택배 기사 / 현관에 송장 스티커가 붙어 있었다)
+        - 오늘의 상황 한 줄
+        - 가짜 밤 행동 (시민이 누르는 버튼)
+        - 시즌 이야기 (새 화)
+    validations:
+      required: true
+  - type: textarea
+    id: body
+    attributes:
+      label: 내용
+      description: 직업이라면 "직업 이름"과 "도둑일 때 아침에 남는 흔적"을 같이 써 주세요. 흔적은 직업을 대놓고 말하지 말고 에둘러 표현해요.
+      placeholder: |
+        직업: 새벽 수산시장 경매사
+        흔적: 냉장고 손잡이에서 비릿한 바다 냄새가 났다.
+    validations:
+      required: true
+  - type: textarea
+    id: story
+    attributes:
+      label: 시즌 이야기라면
+      description: 시작 이야기, 시민 승리 결말, 도둑 승리 결말을 적어 주세요.
+      placeholder: |
+        시작:
+        시민 승리:
+        도둑 승리:

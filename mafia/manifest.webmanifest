@@ -1,0 +1,16 @@
+{
+  "name": "야식 도둑 마피아",
+  "short_name": "야식 도둑",
+  "description": "4~8명이 각자 폰으로 하는 실시간 마피아",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#121829",
+  "theme_color": "#121829",
+  "lang": "ko",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

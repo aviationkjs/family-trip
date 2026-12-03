@@ -1,0 +1,23 @@
+name: 야식 도둑 검사
+
+on:
+  push:
+    paths: ["scenarios.json", "mafia/**", "tools/**", ".github/workflows/check.yml"]
+  pull_request:
+    paths: ["scenarios.json", "mafia/**", "tools/**"]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: scenarios.json 형식 검사
+        run: node tools/check-scenarios.mjs
+      - name: 보안 규칙 JSON 검사
+        run: node -e "JSON.parse(require('fs').readFileSync('mafia/database.rules.json','utf8'));console.log('✅ database.rules.json 정상')"
+      - name: 가상 게임 500판 돌려 보기
+        run: node tools/simulate.mjs 500

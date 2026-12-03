@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>야식 도둑 마피아 · 실시간</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#121829">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="야식 도둑">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap">
 <style>
 :root{
@@ -89,7 +95,11 @@ input.text{font-size:18px}
 .seatline:last-child{border-bottom:0}
 .seatline .dead{text-decoration:line-through;color:var(--muted)}
 .tag{font-family:var(--display);font-size:13px;border-radius:99px;padding:0 8px;border:1.5px solid currentColor;white-space:nowrap}
-.tag.t{color:var(--red)} .tag.d{color:var(--sky)} .tag.s{color:var(--amber)} .tag.c{color:var(--mint)}
+.tag.t{color:var(--red)} .tag.d{color:var(--sky)} .tag.s{color:var(--amber)} .tag.g{color:#c9a6ff} .tag.c{color:var(--mint)}
+.story{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 8%,var(--card))}
+select.text{width:100%;background:var(--night);border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;color:inherit;font-size:16px}
+.histrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px;text-align:left}
+.histrow small{flex-basis:100%;color:var(--muted);font-size:12.5px}
 .timer{font-family:var(--display);font-size:64px;text-align:center;font-variant-numeric:tabular-nums;line-height:1;margin:6px 0}
 .timer.low{color:var(--red)}
 .winner{font-family:var(--display);font-size:30px;text-align:center}

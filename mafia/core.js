@@ -4,7 +4,7 @@
   "use strict";
   var ROLES = { 4: [1, 1, 0, 2], 5: [1, 1, 1, 2], 6: [1, 1, 1, 3], 7: [2, 1, 1, 3], 8: [2, 1, 1, 4] }; // 도둑, 탐정, 냄새쟁이, 시민
   var SEC = { role: 90, night: 60, morning: 60, talk: 120, vote: 30, verdict: 20 };
-  var RNAME = { thief: "야식 도둑", detective: "탐정", smeller: "냄새쟁이", citizen: "시민" };
+  var RNAME = { thief: "야식 도둑", detective: "탐정", smeller: "냄새쟁이", guard: "냉장고 지킴이", citizen: "시민" };
 
   var rnd = Math.random;
   function setRandom(fn) { rnd = fn; }
@@ -65,16 +65,40 @@
   }
 
   // ---------- 판 시작 ----------
+  // ---------- 시즌 이야기 ----------
+  function allChapters(D) {
+    var out = [];
+    (D.seasons || []).forEach(function (se) { (se.chapters || []).forEach(function (c, i) { out.push({ id: c.id, season: se.title, no: i + 1, title: c.title, place: c.place || "", intro: c.intro || "", townEnd: c.townEnd || "", thiefEnd: c.thiefEnd || "" }); }); });
+    return out;
+  }
+  function findChapter(D, id) { return allChapters(D).filter(function (c) { return c.id === id; })[0] || null; }
+  // 시민 팀이 이긴 화는 다음 화를 연다. progress = { 화id: { plays, townWins } }
+  function unlockedChapters(D, progress) {
+    var open = {}, prog = progress || {};
+    (D.seasons || []).forEach(function (se) {
+      (se.chapters || []).forEach(function (c, i) {
+        if (i === 0 || ((prog[se.chapters[i - 1].id] || {}).townWins || 0) > 0) open[c.id] = true;
+      });
+    });
+    return open;
+  }
+  function nextChapter(D, id) {
+    var list = allChapters(D);
+    for (var i = 0; i < list.length - 1; i++) if (list[i].id === id) return list[i + 1].id;
+    return id;
+  }
+
   function canStart(room) {
     var n = Object.keys(players(room)).length;
     return n >= 4 && n <= 8 && (room.meta || {}).status === "lobby";
   }
   function startGame(room, D, now) {
     var p = players(room), order = Object.keys(p).sort(function (a, b) { return (p[a].joinedAt || 0) - (p[b].joinedAt || 0); });
-    var n = order.length, up = {}, cnt = ROLES[n];
+    var n = order.length, up = {}, cnt = ROLES[n], opts = (room.meta || {}).opts || {};
     if (!cnt) return null;
+    var guard = opts.guard && n >= 5 ? 1 : 0;
     var roleList = [];
-    [["thief", cnt[0]], ["detective", cnt[1]], ["smeller", cnt[2]], ["citizen", cnt[3]]].forEach(function (x) { for (var i = 0; i < x[1]; i++) roleList.push(x[0]); });
+    [["thief", cnt[0]], ["detective", cnt[1]], ["smeller", cnt[2]], ["guard", guard], ["citizen", cnt[3] - guard]].forEach(function (x) { for (var i = 0; i < x[1]; i++) roleList.push(x[0]); });
     roleList = shuffle(roleList);
     var thiefSeats = [];
     order.forEach(function (u, i) { if (roleList[i] === "thief") thiefSeats.push(i + 1); });
@@ -87,20 +111,25 @@
     var foods = shuffle(D.foods), traits = shuffle(normTraits(D)), info = {};
     for (var s = 1; s <= n; s++) info[s] = { food: foods[(s - 1) % foods.length].name, amount: foods[(s - 1) % foods.length].amount, trait: traits[(s - 1) % traits.length].name, clue: traits[(s - 1) % traits.length].clue || "" };
     var ev = rnd() < (D.eventChance || 0) ? pick(D.events) : null;
+    var ch = findChapter(D, (room.meta || {}).chapter), place = null;
+    if (ch && ch.place) place = D.places.filter(function (pl) { return pl.name === ch.place; })[0] || null;
     up["public/scene"] = {
-      n: n, place: pick(D.places), situation: D.situations && D.situations.length ? pick(D.situations) : "",
+      n: n, place: place || pick(D.places), chapter: ch, situation: D.situations && D.situations.length ? pick(D.situations) : "",
       event: ev, info: info,
       lockNight: ev && ev.id === "fridgelock" ? 1 + Math.floor(rnd() * 2) : ev && ev.id === "party" ? 1 : 0,
       fakeNight: ev && ev.id === "misdelivery" ? 1 + Math.floor(rnd() * 3) : 0,
       cctv: !!(ev && ev.id === "cctv")
     };
     up["meta/status"] = "role"; up["meta/day"] = 0; up["meta/round"] = 1; up["meta/deadline"] = now + SEC.role * 1000;
-    up["meta/n"] = n; up["meta/winner"] = null; up["meta/pendingWin"] = null; up["meta/candidates"] = null;
+    up["meta/n"] = n; up["meta/startedAt"] = now; up["meta/winner"] = null; up["meta/pendingWin"] = null; up["meta/candidates"] = null;
     return up;
   }
   // 같은 사람끼리 한 판 더: 대기실로 되돌린다
-  function resetRoom(room) {
-    var up = { secret: null, "private": null, actions: null, votes: null, "public": null };
+  function resetRoom(room, D) {
+    var m = room.meta || {}, up = {};
+    if (D && m.chapter && m.winner === "town") up["meta/chapter"] = nextChapter(D, m.chapter);
+    var base = { secret: null, "private": null, actions: null, votes: null, "public": null };
+    Object.keys(base).forEach(function (k) { up[k] = base[k]; });
     Object.keys(players(room)).forEach(function (u) { up["players/" + u + "/seat"] = null; up["players/" + u + "/alive"] = null; up["players/" + u + "/ready"] = null; });
     up["meta/status"] = "lobby"; up["meta/day"] = 0; up["meta/round"] = 1; up["meta/deadline"] = null; up["meta/winner"] = null; up["meta/pendingWin"] = null; up["meta/candidates"] = null;
     return up;
@@ -121,6 +150,10 @@
       if (r === "detective" && a && a.target && !(sc.event && sc.event.id === "blackout" && d === 1)) {
         var cur = ((priv[u] || {}).checks || {})[d];
         if (!cur || cur.target !== a.target) up["private/" + u + "/checks/" + d] = { target: a.target, thief: roleOfSeat(room, a.target) === "thief" };
+      }
+      if (r === "guard" && a && a.target) {
+        var g = ((priv[u] || {}).guards || {})[d];
+        if (g !== a.target) up["private/" + u + "/guards/" + d] = a.target;
       }
       if (r === "thief") {
         alive.forEach(function (o) {
@@ -143,7 +176,9 @@
       else if (picks.every(function (s) { return s === picks[0]; })) victim = picks[0];
       else victim = pick(picks);
     }
-    var after = alive.slice(), rec = { victim: victim, lock: sc.lockNight === d };
+    var rec = { victim: victim, lock: sc.lockNight === d }, gs = guardTarget(room, d, alive);
+    if (victim && gs === victim) { rec.saved = true; victim = 0; rec.victim = 0; }
+    var after = alive.slice();
     if (victim) {
       var vu = uidOfSeat(room, victim);
       up["players/" + vu + "/alive"] = false;
@@ -155,6 +190,14 @@
     up["public/days/" + d + "/night"] = rec;
     up["meta/status"] = "morning"; up["meta/deadline"] = now + SEC.morning * 1000; up["meta/pendingWin"] = win || null;
     return up;
+  }
+  // 지킴이가 지킨 자리. 이틀 연속 같은 사람은 못 지킨다(규칙 위반이면 무효).
+  function guardTarget(room, d, alive) {
+    var acts = room.actions || {};
+    var gu = alive.filter(function (u) { return roleOf(room, u) === "guard"; })[0];
+    if (!gu) return 0;
+    var t = ((acts[d] || {})[gu] || {}).target || 0, prev = ((acts[d - 1] || {})[gu] || {}).target || 0;
+    return t && t !== prev ? t : 0;
   }
   function tally(room, now) {
     var m = room.meta, d = m.day, r = m.round || 1, votes = (((room.votes || {})[d]) || {})[r] || {}, alive = aliveUids(room), cand = m.candidates || alive.map(function (u) { return seatOf(room, u); });
@@ -220,6 +263,70 @@
     return null;
   }
 
+  // ---------- 판 기록 (4단계: 전적·다시보기) ----------
+  // 이름을 Firebase 키로 쓸 수 있게 바꾼다 (. # $ [ ] / 는 못 씀)
+  function statKey(name) { return String(name || "이름없음").trim().replace(/[.#$\[\]\/]/g, "_").slice(0, 20) || "이름없음"; }
+  function buildRecord(room, D, win, now) {
+    var m = room.meta || {}, sc = scene(room), p = players(room), acts = room.actions || {}, priv = room["private"] || {};
+    var pdays = ((room["public"] || {}).days) || {}, votes = room.votes || {};
+    var seats = {}, stats = {};
+    seated(room).forEach(function (u) {
+      var s = seatOf(room, u), r = roleOf(room, u), nm = p[u].name || (s + "번");
+      seats[s] = { name: nm, role: r, alive: p[u].alive === true, left: !!p[u].left };
+      var k = statKey(nm), won = (r === "thief") === (win === "thief");
+      var st = stats[k] || (stats[k] = { name: nm, games: 0, wins: 0, thief: 0, thiefWins: 0, caught: 0, detectHits: 0, saves: 0, survived: 0 });
+      st.games++; if (won) st.wins++; if (r === "thief") { st.thief++; if (won) st.thiefWins++; } if (p[u].alive === true) st.survived++;
+    });
+    function stOf(u) { return stats[statKey(p[u].name || (seatOf(room, u) + "번"))]; }
+    var days = {};
+    for (var d = 1; d <= (m.day || 0); d++) {
+      var pn = (pdays[d] || {}).night, pv = (pdays[d] || {}).vote, a = acts[d] || {};
+      if (!pn && !pv) continue;
+      var day = {};
+      if (pn) {
+        var night = { victim: pn.victim || 0, saved: !!pn.saved, lock: !!pn.lock, trace: pn.trace || "", cctv: pn.cctv || "", thief: {}, check: null, guard: null, smell: "" };
+        Object.keys(a).forEach(function (u) {
+          var r = roleOf(room, u), s = seatOf(room, u), t = (a[u] || {}).target || 0;
+          if (!t || !s) return;
+          if (r === "thief") night.thief[s] = t;
+          if (r === "detective" && !(sc.event && sc.event.id === "blackout" && d === 1)) {
+            var hit = roleOfSeat(room, t) === "thief";
+            night.check = { seat: s, target: t, thief: hit };
+            if (hit) stOf(u).detectHits++;
+          }
+          if (r === "guard") { night.guard = { seat: s, target: t }; if (pn.saved) stOf(u).saves++; }
+        });
+        Object.keys(priv).forEach(function (u) { var c = ((priv[u] || {}).smell || {})[d]; if (c) night.smell = c; });
+        day.night = night;
+      }
+      if (pv) {
+        var rounds = {}, vd = votes[d] || {};
+        Object.keys(vd).forEach(function (r) {
+          rounds[r] = {};
+          Object.keys(vd[r] || {}).forEach(function (u) { var s = seatOf(room, u); if (s) rounds[r][s] = vd[r][u] || 0; });
+        });
+        day.vote = { exiled: pv.exiled || 0, role: pv.role || "", tie: !!pv.tie, rounds: rounds };
+        if (pv.exiled && pv.role === "thief") {
+          var fin = vd[pv.rounds || 1] || {};
+          Object.keys(fin).forEach(function (u) { if (fin[u] === pv.exiled && roleOf(room, u) !== "thief" && stOf(u)) stOf(u).caught++; });
+        }
+      }
+      days[d] = day;
+    }
+    var ch = sc.chapter || null;
+    return {
+      id: String(m.startedAt || now) + "-" + (room.code || ""),
+      history: {
+        at: now, startedAt: m.startedAt || now, n: sc.n || Object.keys(seats).length, winner: win,
+        place: (sc.place || {}).name || "", situation: sc.situation || "", event: sc.event ? sc.event.name : "",
+        chapter: ch ? { id: ch.id, title: ch.title, season: ch.season } : null,
+        seats: seats, days: days
+      },
+      stats: stats,
+      chapter: ch ? { id: ch.id, town: win === "town" } : null
+    };
+  }
+
   // 심판 정하기: 지금 심판이 접속해 있지 않으면, 가장 먼저 들어온 접속자가 이어받는다
   function electReferee(room) {
     var m = room.meta || {}, p = players(room);
@@ -231,6 +338,8 @@
   root.MafiaCore = {
     ROLES: ROLES, SEC: SEC, RNAME: RNAME, setRandom: setRandom,
     phaseKey: phaseKey, aliveUids: aliveUids, uidOfSeat: uidOfSeat, seatOf: seatOf, roleOf: roleOf,
-    canStart: canStart, startGame: startGame, resetRoom: resetRoom, step: step, electReferee: electReferee, judge: judge
+    canStart: canStart, startGame: startGame, resetRoom: resetRoom, step: step, electReferee: electReferee, judge: judge,
+    allChapters: allChapters, findChapter: findChapter, unlockedChapters: unlockedChapters, nextChapter: nextChapter,
+    buildRecord: buildRecord, statKey: statKey
   };
 })(typeof window !== "undefined" ? window : globalThis);
